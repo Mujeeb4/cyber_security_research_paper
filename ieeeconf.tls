@@ -1,0 +1,8 @@
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesClass{ieeeconf}[2024/01/01 IEEE Conference Class Wrapper]
+\DeclareOption{letterpaper}{\PassOptionsToClass{letterpaper}{IEEEtran}}
+\DeclareOption{a4paper}{\PassOptionsToClass{a4paper}{IEEEtran}}
+\DeclareOption{10pt}{\PassOptionsToClass{10pt}{IEEEtran}}
+\DeclareOption{conference}{\PassOptionsToClass{conference}{IEEEtran}}
+\ProcessOptions\relax
+\LoadClass[conference]{IEEEtran}

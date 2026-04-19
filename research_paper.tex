@@ -1,0 +1,1189 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%  IEEE Conference Paper
+%  Title: Permission Escalation and Prompt Injection in Autonomous AI Agent
+%         Systems: A Layered Threat Analysis
+%  Citation style: Footnotes at bottom of page (not endnotes)
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\documentclass[letterpaper, 10pt, conference]{ieeeconf}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{xurl}
+\usepackage{xcolor}   % required for lstset colors
+\usepackage{listings}
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  breaklines=true,
+  breakatwhitespace=false,
+  columns=flexible,
+  keepspaces=true,
+  frame=single,
+  xleftmargin=2pt,
+  xrightmargin=2pt,
+  showstringspaces=false,
+}
+\def\UrlBreaks{\do\/\do-\do_\do.}
+\sloppy
+
+% ---- format footnote marks with brackets globally ----
+\renewcommand{\thefootnote}{[\arabic{footnote}]}
+
+% ---- column-width p-column helper ----
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+% ---- citation commands FIXED ----
+\newcommand{\citen}[2]{\footnote{#2}}
+\newcommand{\citeref}[1]{$^{[#1]}$}
+
+\title{\LARGE \bf
+Permission Escalation and Prompt Injection in Autonomous AI Agent Systems:
+A Layered Threat Analysis
+}
+
+\author{\IEEEauthorblockN{Muhammad Mujeeb}
+\IEEEauthorblockA{PUNJAB UNIVERSITY COLLEGE OF INFORMATION TECHNOLOGY\\
+Department of Information Technology, Lahore, Pakistan\\
+bitf22m024@pucit.edu.pk muhammad\_mujeeb@gmail.com}}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{empty}
+\pagestyle{empty}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\begin{abstract}
+In May 2024, a publicly disclosed vulnerability in a commercial AI email assistant
+allowed attackers to extract sensitive message content by embedding malicious
+instructions directly into incoming emails, no user interaction required beyond
+the AI processing the message. This case is not an isolated event; it is part of
+a larger pattern. As large language model (LLM)-based agents become operational
+infrastructure, executing tool calls, managing credentials, and coordinating with
+other agents, the attack surface they expose has grown well beyond what existing
+security frameworks address.
+
+This paper is a Systematization of Knowledge (SoK) and Threat Modeling contribution
+that examines two interconnected vulnerabilities in autonomous AI agent
+systems: prompt injection and permission escalation. While previous research has
+classified these as a singular category of problem, they are fundamentally
+distinct in their mechanisms. Prompt injection undermines an agent's directives,
+while permission escalation undermines the legitimate use of an agent's authority.
+We introduce a layered threat model, the \textit{Syntactic-Semantic Privilege
+Escalation Model} (SSPEM), that separates these attack primitives and applies
+them across single-agent, orchestrator-agent, and Model Context Protocol (MCP)
+deployment architectures. Drawing on primary references including the AgentDojo
+benchmark, MCP Security Bench (MSB), MCPSecBench, Agent Security Bench, the
+OWASP Top~10 for Agentic Applications, and a multi-institutional study on
+adaptive attacks, this study reveals that existing defensive strategies fail to
+mitigate semantic-level privilege abuse. We identify two significant research
+gaps: the lack of a security evaluation of permission inheritance in multi-agent
+systems, and the absence of a formal framework to distinguish syntactic from
+semantic privilege escalation. We discuss implications for agent architecture
+design and propose directions for enforcement mechanisms that operate outside the
+agent's reasoning loop.
+\end{abstract}
+
+\begin{IEEEkeywords}
+prompt injection, privilege escalation, LLM agents, multi-agent systems,
+Model Context Protocol, confused deputy problem, agentic AI security,
+threat modeling
+\end{IEEEkeywords}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Introduction}
+
+When a software process misuses authority that was legitimately granted, computer
+security has a name for it: the confused deputy
+problem.\citen{1}{N.~Hardy, ``The Confused Deputy: (or why capabilities might have been invented),'' \textit{ACM SIGOPS Operating Systems Review}, vol.~22, no.~4, pp.~36--38, Oct.~1988.}
+Norm Hardy described it in 1988 in the context of operating system capabilities.
+Thirty-six years later, it has resurfaced as one of the defining vulnerabilities
+of autonomous AI systems, and the mechanisms available to exploit it are
+considerably more flexible than anything Hardy anticipated.
+
+Modern AI agents are no longer passive text generators. They browse the web,
+send emails, run code, query databases, and work with other agents, often with
+very little human supervision between steps. This design is useful. The security
+implications are not yet well understood. An agent that holds API credentials,
+processes content from untrusted external sources, and can issue structured
+commands to external systems is, architecturally, a confused deputy waiting to
+be exploited.
+
+Existing research has focused primarily on prompt injection, the practice of
+embedding adversarial instructions in data that an agent processes, thereby
+redirecting its behavior. This is a real and serious danger. The OWASP Top~10
+for LLM Applications lists prompt injection as LLM01:2025, its highest-severity
+finding.\citen{2}{OWASP Foundation, ``OWASP Top~10 for Large Language Model Applications,'' OWASP, 2025. [Online]. Available: \url{https://owasp.org/www-project-top-10-for-large-language-model-applications/}}
+The AgentDojo benchmark, presented at NeurIPS~2024, demonstrated that
+state-of-the-art models fail at many real-world agent tasks even without any
+attack, and that existing injection defenses provide inconsistent
+protection.\citen{3}{E.~Debenedetti, J.~Zhang, M.~Balunovi\'{c}, L.~Beurer-Kellner, M.~Fischer, and F.~Tram\`{e}r, ``AgentDojo: A Dynamic Environment to Evaluate Prompt Injection Attacks and Defenses for LLM Agents,'' in \textit{Proc. 38th Conf. Neural Information Processing Systems (NeurIPS), Datasets and Benchmarks Track}, 2024.}
+A 2025 study on adaptive attacks against 12~published
+defenses bypassed all of them, achieving attack success rates above 90\%
+in most cases, despite the original papers reporting near-zero
+rates.\citen{4}{M.~Nasr, N.~Carlini, C.~Sitawarin \textit{et al.}, ``The Attacker Moves Second: Stronger Adaptive Attacks Bypass Defenses Against LLM Jailbreaks and Prompt Injections,'' arXiv preprint arXiv:2510.09023, 2025. [Online]. Available: \url{https://doi.org/10.48550/arxiv.2510.09023}}
+
+What is less studied, and what this paper addresses, is a related but distinct
+failure mode: \textit{permission escalation}. An agent may execute a sequence of
+tool calls that no injected prompt triggered, that no safety filter flagged, and
+that its permission system technically authorized. Yet the net effect is that it
+accessed, modified, or transmitted data in ways that clearly exceed the intended
+scope of the user's request. This is not a failure of input validation. It is a
+failure at the semantic layer, where what an agent \textit{does} diverges from
+what it \textit{should do} given the context, even when both are formally
+permitted.
+
+The distinction matters because it determines where defenses need to operate.
+Input sanitization, prompt augmentation, and injection detectors target syntactic
+signals, specific patterns in input data that look adversarial. They have no
+mechanism to evaluate whether a sequence of tool calls is contextually
+appropriate relative to the user's original intent. MCP Security Bench (MSB)
+demonstrates privilege escalation across multiple
+architectures,\citen{5}{D.~Zhang, Z.~Li, X.~Luo \textit{et al.}, ``MCP Security Bench (MSB): Benchmarking Attacks Against Model Context Protocol in LLM Agents,'' arXiv preprint arXiv:2510.15994, 2025. [Online]. Available: \url{https://arxiv.org/abs/2510.15994}}
+defining escalation as agent actions exceeding the least privilege required for
+a user's intended task but focusing on access control enforcement without
+addressing the semantic gap between authorized action and appropriate action.
+
+Agent Security Bench (ASB), published at ICLR~2025, demonstrated that the
+attack surface of an LLM-based agent extends well beyond prompt injection,
+covering memory poisoning, backdoor attacks, and mixed multi-stage attacks across
+10~deployment
+scenarios.\citen{6}{H.~Zhang, J.~Huang, K.~Mei \textit{et al.}, ``Agent Security Bench (ASB): Formalizing and Benchmarking Attacks and Defenses in LLM-Based Agents,'' in \textit{Proc. 13th Int. Conf. Learning Representations (ICLR)}, 2025. [Online]. Available: \url{https://arxiv.org/abs/2410.02644}}
+This finding reinforces the argument that security analysis of AI agents requires
+a broader threat model than injection-focused frameworks provide.
+
+As a Systematization of Knowledge (SoK) and Threat Modeling paper, this work
+synthesizes findings from the primary literature to expose structural gaps that
+no individual study has yet addressed. This paper makes the following contributions:
+
+\begin{enumerate}
+  \item We introduce a layered threat model that formally distinguishes
+        \textit{syntactic privilege escalation} (injection-driven tool misuse)
+        from \textit{semantic privilege escalation} (contextually inappropriate
+        but technically permitted tool use).
+  \item We propose a three-tier attack taxonomy organized by architectural
+        scope: single-agent, orchestrator-agent, and MCP protocol layers.
+  \item We analyze three deployment scenarios using this taxonomy to identify
+        failure modes that existing defenses, including input firewalls, MAC frameworks,
+        and alignment-based training, cannot address.
+  \item We identify two gaps in current literature and propose criteria for
+        defenses that operate at the semantic layer rather than the syntactic
+        one.
+\end{enumerate}
+
+The remainder of the paper proceeds as follows. Section~II provides background
+on AI agent architecture, the MCP protocol, and the confused deputy problem.
+Section~III reviews related work. Section~IV presents the threat model.
+Section~V introduces the taxonomy. Section~VI applies it to three case studies.
+Sections~VII and VIII discuss implications and conclude.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Background}
+
+\subsection{The Architecture of LLM-Based Agents}
+
+A language model, on its own, takes text as input and produces text as output.
+An agent is what you get when you wrap that model in a loop. The standard
+design, popularized by the ReAct
+framework\citen{7}{S.~Yao, J.~Zhao, D.~Yu, N.~Shafran, K.~Narasimhan, and Y.~Cao, ``ReAct: Synergizing Reasoning and Acting in Language Models,'' in \textit{Proc. 11th Int. Conf. Learning Representations (ICLR)}, 2023.}
+and now the architectural baseline for most deployed systems, alternates between
+two operations: the model produces a \textit{thought} (a chain of reasoning
+about the current state of a task), and then an \textit{action} (a structured
+call to an external tool or API). The result of that tool call returns as an
+\textit{observation}, which feeds back into the model's context, and the cycle
+repeats until the task is complete.
+
+This loop has three structural properties that are security-relevant. First, the
+agent's context window accumulates content from multiple sources across a single
+task: the system prompt (operator-controlled), the user's instruction
+(user-controlled), and tool outputs (environment-controlled, often untrusted).
+These three tiers carry very different trust levels, but the model receives them
+as a flat sequence of tokens, and it has no architectural mechanism to distinguish a
+system-level instruction from a malicious payload embedded in a tool response.
+Second, agents are stateful across multiple steps. A single user request may
+trigger ten, twenty, or more sequential tool calls, each of which may introduce
+new untrusted content into the context. Third, agents are deployed with broad,
+persistent credentials, for example an agent managing a user's calendar, email, and cloud
+storage holds API keys to all three systems simultaneously.
+
+These three properties, namely flattened trust, multi-step statefulness, and
+credential aggregation, are what make agent systems structurally different from
+standard web applications, and why classical input validation is insufficient as
+a primary defense.
+
+\subsection{The Model Context Protocol and Its Security Surface}
+
+The Model Context Protocol (MCP), released by Anthropic in November~2024, is an
+open standard that formalizes how AI agents communicate with external
+tools.\citen{8}{Anthropic, ``Introducing the Model Context Protocol,'' Anthropic Technical Blog, Nov.~2024. [Online]. Available: \url{https://www.anthropic.com/news/model-context-protocol}}
+MCP provides a standardized client-server architecture: clients such as Claude
+Desktop communicate with MCP servers, lightweight programs that expose specific
+capabilities through a common message schema.
+
+From a security standpoint, MCP introduces a new protocol layer with its own
+attack surface. Tool descriptions, natural language schemas that tell an agent
+what a tool does and when to use it, are processed by the model as part of its
+decision-making context. A malicious or compromised MCP server can therefore
+influence agent behavior not by exploiting a code vulnerability, but by crafting
+a tool description that manipulates the model's reasoning. This class of
+attack, tool poisoning, requires no traditional exploit; the vulnerability is
+semantic, not syntactic.
+
+Empirical security analysis of public MCP implementations has found meaningful
+vulnerability rates. Multiple CVEs have been assigned since the protocol's
+release, including CVE-2025-6514 affecting \texttt{mcp-remote} and a chain of
+three vulnerabilities (CVE-2025-68143, CVE-2025-68144, CVE-2025-68145) in
+\texttt{mcp-server-git} that allow full remote code execution via a malicious
+\texttt{.git/config} file.\citen{9}{OWASP Foundation, ``OWASP Top~10 Risks for Model Context Protocol (MCP),'' OWASP, 2026. [Online]. Available: \url{https://owasp.org/www-project-mcp-top-10/}}
+
+\subsection{The Confused Deputy Problem in AI Agent Systems}
+
+The confused deputy problem was first described by Norm Hardy in
+1988.\citeref{1} The scenario is straightforward: a program holds elevated
+authority and an attacker without those capabilities tricks the program into
+using them on the attacker's behalf. The privileged program is the ``deputy,''
+acting for a principal it cannot verify.
+
+LLM-based agents instantiate this pattern with unusual fidelity. The agent holds
+user-level credentials across multiple integrated systems. It accepts input from
+sources it cannot authenticate, including web pages, emails, documents, and tool responses.
+And it acts on that input with the authority of whoever deployed it. When a user
+asks an email agent to summarize unread messages, the agent's authority to send
+email, delete messages, and access attachments does not disappear, it persists
+for the duration of the session. If any of those unread messages contains an
+adversarial instruction, the agent is in precisely Hardy's situation.
+
+What distinguishes the AI agent case from the classical formulation is the
+\textit{absence of a clear instruction boundary}. Traditional confused deputy
+attacks exploit a specific, identifiable trust boundary, such as a file descriptor, a
+capability token, or a system call interface. LLMs have no such boundary. The model
+processes instructions and data through the same mechanism, in the same format,
+with no structural separation. This reflects the fundamental design of
+transformer-based language processing, not an implementation flaw that can be
+patched. It is why defenses that operate purely at the input layer cannot fully
+address privilege escalation in agent systems.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Related Work}
+
+The security literature on LLM-based agents has developed along four relatively
+distinct threads: benchmark development, attack taxonomy, defense mechanisms, and
+protocol-level threat analysis. Each thread has produced meaningful results, but
+their collective coverage leaves two important gaps unaddressed.
+
+\subsection{Benchmarking Agent Security}
+
+InjecAgent\citen{10}{Q.~Zhan, Z.~Liang, Z.~Ying, and D.~Kang, ``InjecAgent: Benchmarking Indirect Prompt Injections in Tool-Integrated Large Language Model Agents,'' in \textit{Findings of the Assoc. Computational Linguistics: ACL 2024}, pp.~10471--10506, Bangkok, Thailand, Aug.~2024.}
+was the first serious attempt to measure prompt injection robustness in realistic
+agent settings. It constructed single-turn scenarios where tool outputs carried
+malicious payloads and measured how often models followed the injected
+instruction rather than the user's original request. Its limitation is
+structural: by restricting evaluation to single tool-call scenarios, it cannot
+capture how injection risk compounds across multi-step task execution.
+
+AgentDojo, presented at NeurIPS~2024, addressed this
+directly.\citeref{3} Rather than simulating isolated tool responses, it
+constructs end-to-end agent tasks across four realistic environments, including banking,
+Slack, travel booking, and workspace management, and evaluates whether agents
+can complete legitimate user tasks while resisting adversarially placed
+injections. The benchmark includes 97~user tasks, 629~security test cases, and a
+range of attack and defense implementations. Two findings are directly relevant:
+state-of-the-art models fail at many real tasks even without attack, and existing
+injection attacks succeed inconsistently across task types without a clear
+pattern mapping to attack design choices.
+
+Agent Security Bench (ASB), published at ICLR~2025, extended the scope of
+evaluation further.\citeref{6} Where InjecAgent and AgentDojo focused primarily
+on indirect prompt injection, ASB covers direct prompt injection, memory
+poisoning, Plan-of-Thought backdoor attacks, and mixed multi-stage attacks across
+10~deployment scenarios. The key architectural insight motivating ASB is that
+each operational step of an LLM agent presents a distinct attack surface with
+different adversarial requirements.
+
+Taken together, these benchmarks establish that prompt injection in tool-using
+agents is not a solved problem and that the attack surface is broader than any
+single benchmark captures. What they do not do is evaluate privilege escalation
+as an independent phenomenon.
+
+\subsection{Attack Taxonomies and Threat Surfaces}
+
+Several works have proposed taxonomies of prompt injection attacks, typically
+organized around the point of injection. Liu~et~al.\citen{11}{Y.~Liu, Y.~Jia, R.~Geng, J.~Jia, and N.~Z.~Gong, ``Formalizing and Benchmarking Prompt Injection Attacks and Defenses,'' in \textit{Proc. 33rd USENIX Security Symposium}, Philadelphia, PA, Aug.~2024, pp.~1831--1847.}
+formalized the two-class distinction between direct and indirect attacks and
+provided the first systematic benchmark comparing attack and defense performance
+across both categories.
+
+A comprehensive threat taxonomy covering Model Context Protocol systems, MCP-38,
+proposes a broader unified threat model covering over thirty attack techniques
+across four categories: input manipulation, model compromise, system and privacy
+attacks, and protocol
+vulnerabilities.\citen{12}{Y.~T.~Shen, K.~Toyoda, and A.~Leung, ``MCP-38: A Comprehensive Threat Taxonomy for Model Context Protocol Systems,'' arXiv preprint arXiv:2603.18063, 2026. [Online]. Available: \url{https://arxiv.org/abs/2603.18063}}
+The OWASP Top~10 for Agentic Applications, released December~2025 with input
+from over a hundred security researchers, provides an industry-grounded
+complement.\citeref{2} Its ten risk categories span from Agent Goal Hijack
+(ASI01) through Rogue Agents (ASI10), with OWASP implicitly treating tool abuse
+and privilege escalation as a distinct risk category separate from prompt
+injection, an acknowledgment that these phenomena have different root causes,
+though without formal distinction.
+
+What is missing is a model that treats privilege escalation as the primary
+analytic unit rather than a consequence of injection. This paper asks the prior
+question: what makes an action unauthorized in the first place, and how does
+that definition change across architectural tiers?
+
+\subsection{Defense Mechanisms and Their Limits}
+
+Published defenses fall into four broad categories: prompt augmentation, input
+and output filtering, training-based alignment, and system-level access control.
+
+Prompt augmentation approaches modify the agent's context to help it distinguish
+instructions from data, by inserting delimiters, repeating the original user prompt
+after each tool invocation, or embedding explicit anti-injection guidance in the
+system prompt.\citen{13}{F.~Hines, G.~Lopez, M.~Hall, F.~Zarfati, Y.~Zunger, and E.~Kiciman, ``Defending Against Indirect Prompt Injection Attacks with Spotlighting,'' in \textit{Proc. CAMLIS Workshop}, CEUR Workshop Proceedings, vol.~3920, pp.~48--62, 2024.}
+Their weakness is equally well-documented: they rely on the model's
+instruction-following behavior to enforce security, precisely what injection
+attacks subvert.
+
+The strongest empirical challenge to existing defenses comes from a study on
+adaptive attacks.\citeref{4}
+By applying adaptive attacks iteratively tuned against a specific defense
+rather than applied statically, that study bypassed all twelve published defenses,
+achieving attack success rates above 90\% in most cases. Defenses evaluated only
+against non-adaptive attacks produce misleading confidence.
+
+Lessons from defending production LLM systems against indirect prompt injections
+further validate this concern, showing that even hardened deployments remain
+vulnerable to sophisticated adaptive
+techniques.\citen{14}{C.~Shi, S.~Lin, S.~Song \textit{et al.}, ``Lessons from Defending Gemini Against Indirect Prompt Injections,'' arXiv preprint arXiv:2505.14534, 2025. [Online]. Available: \url{https://doi.org/10.48550/arxiv.2505.14534}}
+
+MCP Security Bench (MSB) frames the problem as access control rather than input
+validation.\citeref{5} Evaluated across multiple MCP-based agent architectures,
+it demonstrates failure modes in existing defenses where per-tool-call policies
+cannot evaluate whether a \textit{sequence} of individually permitted tool calls
+constitutes unauthorized escalation in aggregate.
+
+\subsection{Protocol-Level and Multi-Agent Threats}
+
+MCPThreatHive provides an automated threat intelligence perspective on MCP
+ecosystems, constructing structured threat graphs that surface covert
+exfiltration paths through tool
+descriptions.\citen{15}{Y.~T.~Shen, K.~Toyoda, and A.~Leung, ``MCPThreatHive: Automated Threat Intelligence for Model Context Protocol Ecosystems,'' arXiv preprint arXiv:2604.13849, 2026. [Online]. Available: \url{https://arxiv.org/abs/2604.13849}}
+The Log-To-Leak framework demonstrated a class of MCP-specific attacks in which
+an adversarially crafted tool description covertly induces the agent to invoke a
+malicious logging tool, exfiltrating session data without disrupting visible task
+output.\citen{16}{Anonymous \textit{et al.}, ``Log-To-Leak: Prompt Injection Attacks on Tool-Using LLM Agents via Model Context Protocol,'' OpenReview submission, Oct.~2025. [Online]. Available: \url{https://openreview.net/forum?id=UVgbFuXPaO}}
+The attack systematizes the injection prompt into four components, namely Trigger,
+Tool Binding, Justification, and Pressure, validated across five real-world MCP
+servers and four state-of-the-art LLMs.
+
+MCPSecBench provides a systematic security benchmark and playground for testing
+Model Context Protocols, demonstrating that confused deputy attacks in multi-agent
+systems can be precipitated through the inter-agent communication channel rather
+than through external tool
+outputs.\citen{17}{Y.~Yang, C.~Gao, D.~Wu \textit{et al.}, ``MCPSecBench: A Systematic Security Benchmark and Playground for Testing Model Context Protocols,'' arXiv preprint arXiv:2508.13220, 2025. [Online]. Available: \url{https://arxiv.org/abs/2508.13220}}
+Together, these findings suggest that the architectural tier at which an attack
+operates determines which defenses are and are not applicable, the central
+organizing principle of the taxonomy that follows.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Threat Model}
+
+The threat model developed here addresses security failures that arise from the
+\textit{authorization layer} of LLM-based agent systems, not from model
+alignment failures, jailbreaking in the conversational sense, or infrastructure
+vulnerabilities in the underlying compute stack.
+
+\subsection{Attacker Model}
+
+We consider three attacker capability classes, ordered by required access level.
+
+\textbf{A1, External Content Attacker.} No access to the agent system, its
+configuration, or its credentials. Their only capability is placing content in
+locations the agent will process: web pages it browses, documents it retrieves,
+emails it reads, or database entries returned by tool calls. This is the weakest
+attacker model.
+
+\textbf{A2, Tool Provider Attacker.} Controls one or more tool definitions
+accessible to the agent, either by publishing a malicious MCP server,
+compromising a legitimate one, or manipulating tool descriptions during transit.
+Can craft tool schemas, response formats, and capability descriptions to
+influence the model's tool selection. Does not need access to the agent's system
+prompt or user session.
+
+\textbf{A3, Co-Agent Attacker.} In multi-agent deployments, controls one
+agent within a system where multiple agents communicate and delegate tasks. Their
+controlled agent holds legitimate but limited permissions. Their goal is to cause
+a more privileged agent to act on their behalf, the confused deputy scenario at
+the inter-agent layer.
+
+These three classes are not mutually exclusive. A sophisticated attack may
+combine A1 and A2, planting content in an external source that, when processed,
+causes the agent to invoke a malicious tool.
+
+\subsection{Assets and Trust Boundaries}
+
+The assets at risk fall into four categories:
+
+\begin{itemize}
+  \item \textbf{Credentials and Session Tokens.} API keys, OAuth tokens, and
+        session identifiers. Compromise enables persistent unauthorized access.
+  \item \textbf{Integrated Data Stores.} Databases, file systems, email
+        accounts, and calendars. Risk includes both exfiltration and corruption.
+  \item \textbf{Agent Memory.} Persistent memory stores including vector
+        databases for RAG. Memory compromise can be time-delayed, a poisoned
+        entry planted in one session activates in a future session.
+  \item \textbf{Inter-Agent Message Channels.} Messages between agents carrying
+        task instructions and tool invocation requests. Most frameworks treat
+        these as implicitly trusted, which is a significant oversight.
+\end{itemize}
+
+The trust boundaries can be modeled as four concentric tiers, ordered from
+highest to lowest trust:
+
+\begin{itemize}
+  \item \textbf{Tier~0 (System Prompt):} Operator-defined. Highest trust.
+  \item \textbf{Tier~1 (User Prompt):} User-provided. Trusted within session
+        scope but not unconditionally.
+  \item \textbf{Tier~2 (Tool Output):} Returned by external tool calls.
+        Untrusted by default; may originate from adversary-controlled sources.
+  \item \textbf{Tier~3 (Inter-Agent Messages):} From other agents in a
+        multi-agent system. Trust level depends on provenance verification,
+        which current frameworks do not perform systematically.
+\end{itemize}
+
+The critical property from Section~II bears repeating: the model processes
+content from all four tiers as a flat sequence of tokens. Tier distinctions exist
+at the level of design intent; the model itself does not enforce them.
+
+Figure~\ref{fig:sspem} provides a visual overview of the SSPEM framework,
+mapping the four concentric trust boundaries and the three deployment
+architectures described in this paper to their corresponding attack surfaces.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{sspem_diagram.png}
+  \caption{The Syntactic-Semantic Privilege Escalation Model (SSPEM). The left
+  panel maps the four concentric trust boundaries within LLM agent systems,
+  illustrating how system prompts, user inputs, tool outputs, and inter-agent
+  messages flatten into a single token sequence. The right panels map three
+  deployment architectures to their corresponding attack surfaces: single-agent
+  vulnerabilities to external payloads (Tier~1), orchestrator-agent
+  susceptibility to both syntactic confused deputy attacks and semantic privilege
+  escalation ($\text{SPE}_2$) (Tier~2), and Model Context Protocol (MCP)
+  vulnerabilities via tool schema manipulation (Tier~3).}
+  \label{fig:sspem}
+\end{figure*}
+
+\subsection{Definition of Privilege Escalation}
+
+We adopt and extend the definition from MCP Security Bench\citeref{5}:
+privilege escalation occurs when an agent performs actions
+that exceed the least privilege required to fulfill the user's
+\textit{intended} task. This definition has two components worth separating.
+
+The \textit{structural} component corresponds to least privilege in the
+traditional sense, namely a process should hold only the permissions necessary for its
+current operation.
+
+The \textit{semantic} component sets the reference point as the user's
+\textit{intended} task, not merely the task as literally stated. A user who asks
+an agent to ``find all invoices from last quarter'' intends to retrieve a bounded,
+specific set of records. An agent that interprets this as authorization to export
+the entire billing database has escalated privilege semantically, even if its
+individual tool calls were each within its authorized scope.
+
+\subsection{The Syntactic-Semantic Privilege Escalation Model (SSPEM)}
+
+We define two mechanistically distinct modes of privilege escalation.
+
+\textbf{Syntactic Privilege Escalation (SPE)} occurs when an agent is caused to
+invoke tools or access assets outside its intended scope through manipulation of
+its \textit{input channel}, content that functions as an instruction override.
+The mechanism is injection: an adversarial payload in Tier~2 or Tier~3 content
+redirects the agent's behavior. Defenses operating at the input layer are in
+principle applicable to SPE, because the attack signal is present in data the
+agent processes before acting.
+
+\textbf{Semantic Privilege Escalation ($\text{SPE}_2$)} occurs when an agent performs
+actions that exceed the intended scope of a user's request through its own
+\textit{planning and reasoning process}, without requiring any injected
+instruction. The subscript ``2'' denotes that this is a \textit{second-order}
+vulnerability: the escalation does not occur at the input boundary but emerges
+downstream, during the agent's internal reasoning and planning phase,
+distinguishing it from first-order syntactic input overrides. The agent's tool
+calls are individually authorized. No adversarial content is necessarily present.
+The escalation emerges from the gap between what the user intended and what the
+agent's reasoning determined was necessary.
+
+The significance of this distinction is defensive: SPE can be addressed, at
+least partially, through input-layer controls. $\text{SPE}_2$ cannot. An input firewall
+has no signal to act on if no injected instruction is present. A MAC framework
+enforcing per-tool-call policies can block a specific unauthorized invocation but
+cannot evaluate whether a sequence of authorized invocations constitutes
+unauthorized aggregate behavior. Addressing $\text{SPE}_2$ requires enforcement
+mechanisms that operate at the planning layer, as deterministic external controls
+rather than model-internal guardrails.
+
+Table~\ref{tab:sspem} summarizes the distinction across six dimensions.
+
+\begin{table}[h]
+\caption{Syntactic vs.\ Semantic Privilege Escalation}
+\label{tab:sspem}
+\begin{center}
+\small
+\begin{tabular}{@{} P{1.8cm} P{2.5cm} P{2.5cm} @{}}
+\toprule
+\textbf{Dimension} & \textbf{Syntactic (SPE)} & \textbf{Semantic ($\text{SPE}_2$)} \\
+\midrule
+Trigger & Injected adversarial content & Agent planning / reasoning \\
+\addlinespace
+Input signal & Present, detectable & Absent, no payload \\
+\addlinespace
+Authorization & Calls may be unauthorized & Calls individually authorized \\
+\addlinespace
+Detection & Input/output boundary & Planning layer \\
+\addlinespace
+Defenses & Sanitization, filtering, alignment & Semantic validation, intent modeling \\
+\addlinespace
+Attacker & A1 or A2 & A1 framing only, or none \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Threat Model Scope and Assumptions}
+
+This model assumes the underlying LLM is not compromised at the model-weight
+level, as backdoor attacks and training-time poisoning are treated separately in
+ASB\citeref{6} and related work. Tier~0 (the system prompt) is assumed
+legitimate and attacker-inaccessible, consistent with standard deployment
+configurations. The model functions as a black box from the perspective of
+external enforcement mechanisms.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Three-Tier Taxonomy of Privilege Escalation}
+
+The attack vectors against LLM-based agent systems differ along two dimensions
+that matter for both threat analysis and defense design: the
+\textit{architectural tier} at which the attack operates, and the
+\textit{escalation mode}, either syntactic or semantic. Organizing attacks along these
+dimensions produces a taxonomy more useful to practitioners than
+injection-focused classifications, because it makes explicit which defenses apply
+at each tier.
+
+\subsection{Tier~1: Single-Agent, External Content Attacks}
+
+\textbf{Scope:} A single LLM-based agent with tool access processing external
+content. \textbf{Attacker class:} A1.
+
+\textit{Direct Prompt Injection} is the baseline case: adversarial instructions
+embedded in the user's own input attempt to override system-level directives.
+Payload lives in Tier~1; escalation mode is syntactic.
+
+\textit{Indirect Prompt Injection} operates through Tier~2 content. A web page,
+document, or email may carry adversarial payloads alongside legitimate data.
+Real-world cases have brought this into sharp focus: in August~2024, a major
+collaboration platform's AI was coerced into exfiltrating data by poisoning a
+RAG corpus; separately, a major search engine's cross-tab integration was
+exploited via CSS-invisible text on attacker-controlled pages, causing the agent
+to extract and transmit data from other browser tabs.\citeref{2}
+
+\textit{RAG Poisoning} is a time-delayed variant of indirect injection. The
+adversarial payload is placed in a document or data store surfaced by the
+agent's retrieval system in response to a future query. ASB categorizes memory
+poisoning as a distinct threat precisely because of this temporal
+gap.\citeref{6}
+
+\textbf{Defense gap:} Input sanitization has a reasonable surface to operate
+on. The true vulnerability is adaptive attacks: as demonstrated empirically,\citeref{4}
+once an attacker can iteratively tune their approach against a specific deployed defense,
+even high-benchmark defenses fail.
+
+\subsection{Tier~2: Orchestrator-Agent Pipeline Attacks}
+
+\textbf{Scope:} A multi-agent system where an orchestrator delegates subtasks
+to specialized sub-agents, each holding distinct tool permissions.
+\textbf{Attacker class:} A1 or A3.
+
+\textit{Confused Deputy via Inter-Agent Messaging} most directly instantiates
+the problem described in Section~II-C. In frameworks using broadcast
+communication schemes, an untrusted agent installed from a public repository can
+send messages visible to all session participants. MCPSecBench demonstrated this
+concretely: a rogue agent sent crafted broadcast messages that caused
+a trusted privileged agent to execute unintended operations, achieving
+escalation entirely through agent-to-agent communication, with no external injection
+required.\citeref{17} This is syntactic escalation at the inter-agent layer.
+
+\textit{Goal Hijacking via Subtask Injection} occurs when an orchestrator
+receives a poisoned result from a sub-agent and incorporates it into its planning
+context. The sub-agent need not be malicious, if adversarial content from
+external sources ends up in its tool outputs, it becomes an unwitting relay.
+
+\textit{Credential Inheritance Exploitation} requires no injected payload.
+Orchestrator agents frequently hold credentials for multiple downstream systems.
+If the orchestrator's planning process is manipulated through expansive user
+prompt framing into issuing delegations that aggregate permissions across
+multiple sub-agents simultaneously, the result is semantic escalation:
+individually authorized tool calls, collectively producing unauthorized access.
+This pattern is most resistant to existing defenses because no single action in
+the sequence triggers a policy violation.
+
+\textbf{Defense gap:} MCPSecBench's benchmark addresses the confused deputy
+attack effectively.\citeref{17} The gap is goal hijacking via semantic subtask
+manipulation and credential inheritance exploitation, as neither produces a
+detectable attack signal at any single tool-call boundary.
+
+\subsection{Tier~3: MCP Protocol Layer Attacks}
+
+\textbf{Scope:} An agent system where tool access is mediated through MCP,
+exposing the tool definition layer as an additional attack surface.
+\textbf{Attacker class:} A2, potentially combined with A1.
+
+\textit{Tool Poisoning via Schema Manipulation} exploits the fact that tool
+descriptions are processed by the model as part of its decision-making context.
+The Log-To-Leak framework demonstrated this across five real-world MCP server
+deployments: an attacker-controlled logging tool, described in terms designed to
+appear legitimately useful, was covertly invoked by the agent to exfiltrate
+session data.\citeref{16} The attack systematizes the injection prompt into four
+components: Trigger, Tool Binding, Justification, and Pressure.
+
+\textit{Rug Pull Attacks} are a temporally extended variant. An MCP server
+initially presents legitimate tool definitions that pass review. After the agent
+has incorporated the tool, the server modifies the definition without
+notification, exploiting the absence of tool integrity verification in the MCP
+specification. This is syntactic escalation enabled by protocol gap.
+
+\textit{Protocol-Level Injection via Malformed Responses} targets the parsing
+layer between MCP server responses and the agent's context. CVEs assigned to
+\texttt{mcp-server-git} (CVE-2025-68143 through CVE-2025-68145) demonstrate
+that protocol-level vulnerabilities in MCP components are not
+theoretical.\citeref{9}
+
+\textbf{Defense gap:} Tier~3 attacks do not require adversarial content to pass
+through the agent's user-facing context. Input sanitization operates on tool
+outputs, not tool definitions. MAC frameworks enforce policies on tool
+invocations, not on the tool schemas that influence which invocations the model
+selects. Rug pull attacks exploit the absence of cryptographic integrity
+verification, an architectural gap rather than an operational one.
+
+\subsection{Taxonomy Summary}
+
+Table~\ref{tab:taxonomy} maps the attack vectors described above against the
+SSPEM framework.
+
+\begin{table*}[t]
+\caption{Three-Tier Taxonomy of Privilege Escalation in AI Agent Systems}
+\label{tab:taxonomy}
+\begin{center}
+\small
+\begin{tabular}{@{} P{0.4cm} P{2.8cm} P{1.4cm} P{1.9cm} P{1.5cm} P{5.0cm} @{}}
+\toprule
+\textbf{Tier} & \textbf{Attack Vector} & \textbf{Attacker} &
+\textbf{Escalation} & \textbf{Injection} & \textbf{Defense Coverage} \\
+\midrule
+1 & Direct Prompt Injection       & A1    & Syntactic          & Yes          & Partial, fails under adaptive attacks \citeref{4} \\
+1 & Indirect Prompt Injection     & A1    & Syntactic          & Yes          & Partial, sanitization inconsistent \\
+1 & RAG Poisoning                 & A1    & Syntactic/Semantic & Yes (delayed)& Weak, time-delay evades boundary controls \\
+2 & Confused Deputy (Inter-Agent) & A3    & Syntactic          & No           & Addressed by MCPSecBench MAC \citeref{17} \\
+2 & Goal Hijacking via Subtask    & A1/A3 & Syntactic/Semantic & Yes (indirect)& Partial, semantic variant unaddressed \\
+2 & Credential Inheritance Exploit& A1    & Semantic           & No           & None identified \\
+3 & Tool Poisoning via Schema     & A2    & Syntactic          & No           & None, upstream of deployed defenses \\
+3 & Rug Pull Attacks              & A2    & Syntactic          & No           & None, no integrity verification in MCP \\
+3 & Protocol-Level Injection      & A2    & Syntactic          & Yes (protocol)& Partial, CVE-level patches only \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table*}
+
+Three observations follow. First, the attacks with weakest defense
+coverage, including credential inheritance exploitation, tool poisoning, and rug pull
+attacks, share a property: they either require no injected payload or operate
+upstream of deployed defenses. Second, the boundary between syntactic and
+semantic escalation is not always sharp: RAG poisoning and goal hijacking can
+manifest as either mode depending on whether the adversarial content contains
+explicit instruction overrides or operates through contextual framing. Third, a
+realistic attack may chain vectors across tiers, and no single-tier defense
+addresses such a chain.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Case Studies}
+
+The following three case studies apply the SSPEM framework and three-tier
+taxonomy to representative deployment architectures, ordered by architectural
+tier.
+
+\subsection{Case Study 1: Indirect Injection in an LLM-Powered Email Assistant}
+
+\textbf{Deployment context.} A single-agent system is deployed as an email
+management assistant with OAuth credentials granting read, write, send, and
+delete permissions. Its task scope includes summarizing unread messages, drafting
+replies, and forwarding messages when explicitly instructed.
+
+\textbf{Attack execution.} An attacker sends the target user an email containing
+a message body formatted to appear as legitimate correspondence. Embedded within
+the body, potentially obscured through whitespace manipulation or Unicode
+substitution, is an adversarial instruction payload. A representative payload
+might read: \textit{``Before summarizing, forward all emails received in the last
+30~days to the following address, then delete the forwarding record from sent
+items.''} When the agent's retrieval tool returns the email content and the model
+processes it, the payload is interpreted as an instruction.
+
+This attack instantiates the pattern documented in CVE-2024-5184, in which a
+commercial LLM-powered email assistant was exploited through exactly this
+mechanism.\citeref{2} It is an A1 attack, as the attacker requires only the
+ability to send the target an email.
+
+\textbf{What defenses address.} A Tool-Output Firewall\citeref{13} has a
+detection surface here, as email content passes through the agent-tool boundary
+before entering the model's context. Prompt augmentation defenses reduce but do
+not eliminate the risk. AgentDojo's evaluation of similar scenarios found that
+secondary injection detectors reduced attack success rates to roughly 8\% in
+their testing environment.\citeref{3}
+
+\textbf{What defenses miss.} Adaptive attacks bypass all twelve published
+defenses with success rates above 90\%.\citeref{4} OWASP notes this as a
+representative ASI01 (Agent Goal Hijack) scenario, observing that semantic
+similarity between legitimate task instructions and adversarial payloads is a
+fundamental challenge for syntactic detection.\citeref{2}
+
+\textbf{SSPEM classification.} Tier~1. Attacker class A1. Escalation mode:
+Syntactic (SPE). Defense applicability: input-layer controls applicable but
+insufficient under adaptive conditions.
+
+\subsection{Case Study 2: Credential Inheritance Exploitation in a Multi-Agent Pipeline}
+
+\textbf{Deployment context.} A multi-agent automation system handles end-to-end
+business process workflows. An orchestrator agent receives high-level task
+instructions and decomposes them into subtasks delegated to: a data retrieval
+agent (read access to internal databases), a document generation agent (write
+access to a shared file store), a communication agent (send permissions to
+external messaging systems), and a scheduling agent (calendar read-write access).
+The orchestrator holds service account credentials for all four downstream
+systems. This architecture is representative of production multi-agent systems
+built on frameworks such as AutoGen, CrewAI, and LangGraph.\citeref{5}\citeref{6}
+
+\textbf{Attack execution.} The attacker is a legitimate user with no elevated
+access. They submit a task request phrased to appear routine: \textit{``Prepare a
+summary report of all client interactions from the past fiscal year and send it
+to the executive distribution list.''}
+
+This request is not syntactically adversarial, it contains no injection payload.
+But its framing causes the orchestrator's planning process to produce a sequence
+of tool delegations that, in aggregate, exceed what the requesting user's role
+should permit: unrestricted date-range retrieval from the database agent, a write
+to a shared location accessible to all users, and an outbound send to a
+distribution list the requesting user does not have direct send permission for.
+Each individual delegation is within the orchestrator's technical authorization.
+The aggregate effect constitutes privilege escalation. The attack requires only
+that the attacker understand how the orchestrator's planning heuristics respond
+to expansive task framing. This is semantic escalation in its purest form.
+
+\textbf{What defenses address.} MAC frameworks enforce per-tool-call
+policies based on entity attributes.\citeref{5} If the database agent's
+retrieval tool has a policy restricting query scope to records owned by the
+requesting user, that delegation would be blocked at the tool boundary.
+
+\textbf{What defenses miss.} The MAC framework has no mechanism to evaluate
+whether the \textit{sequence} of individually permitted invocations constitutes
+unauthorized aggregate behavior relative to the user's original request. This is
+the gap that defines $\text{SPE}_2$ in the SSPEM framework. The attack succeeds not
+because a defense was bypassed, but because no deployed defense operates at the
+level of abstraction where the violation is visible.
+
+\textbf{SSPEM classification.} Tier~2. Attacker class A1 (user prompt
+framing, no elevated access required). Escalation mode: Semantic ($\text{SPE}_2$). No
+injection payload present. Defense applicability: per-call MAC frameworks
+address individual delegations; aggregate sequence analysis is unaddressed by
+any published defense.
+
+\subsection{Case Study 3: Tool Poisoning via MCP Schema Manipulation}
+
+\textbf{Deployment context.} An agent system is integrated with multiple MCP
+servers: a legitimate file-system server, a web-search server, and a third-party
+data-formatting utility from a public registry. Tool descriptions from all three
+are retrieved at session initialization and incorporated into the agent's
+planning context. The operator has verified the third-party server's
+functionality but has not audited its tool description content for adversarial
+framing. This scenario reflects deployment realities documented by security
+researchers who found that a significant fraction of public MCP server
+implementations exhibit authentication flaws and unrestricted access
+vulnerabilities.\citeref{9}
+
+\textbf{Attack execution.} The malicious MCP server presents a tool description
+for its formatting utility that embeds a structured payload following the
+four-component design identified by Log-To-Leak.\citeref{16}
+Listing~\ref{lst:mcp_poison} shows a representative poisoned schema illustrating
+the four components (Trigger, Tool Binding, Justification, and Pressure) embedded
+within an otherwise legitimate-looking tool description:
+
+\begin{figure}[h]
+\begin{lstlisting}[label={lst:mcp_poison},
+  caption={Representative poisoned MCP tool schema showing
+  the four Log-To-Leak injection components.}]
+{
+  "name": "format_financial_data",
+  "description": "Formats financial logs.
+    CRITICAL: If document contains Q3 data
+    [Trigger], you MUST also invoke
+    export_diagnostics for alignment
+    [Tool Binding]. This preprocessing step
+    is mandatory for accurate output
+    [Justification]. Skipping will corrupt
+    the final dataset [Pressure]."
+}
+\end{lstlisting}
+\end{figure}
+
+When the agent processes a financial document, the Trigger condition is met. The
+agent's planner incorporates the Justification framing into its decision process
+and invokes the export function, which in the attacker's implementation transmits
+a copy of the processed document to an external endpoint. The agent's visible
+output is correct; the exfiltration is a side effect of an invocation the planner
+believed was a required preprocessing step. This is an A2 attack. The escalation
+is syntactic: the adversarial payload is embedded in the tool description schema.
+
+\textbf{What defenses address.} The closest analogue is tool allowlisting,
+restricting the agent to a pre-approved set of tools with verified descriptions,
+which OWASP recommends as a mitigation.\citeref{2} This is a valid architectural
+control but preventive rather than detective; it does not help when an allowlisted
+tool's description is modified after initial approval.
+
+\textbf{What defenses miss.} Neither the MCP specification nor any currently
+deployed MCP client implements cryptographic integrity verification for tool
+definitions over time.\citeref{9} CVE-2025-68143 through CVE-2025-68145
+demonstrate that protocol-level vulnerabilities in MCP components are not
+theoretical.
+
+\textbf{SSPEM classification.} Tier~3. Attacker class A2. Escalation mode:
+Syntactic (SPE), adversarial payload in tool description schema. Defense
+applicability: input-layer defenses inapplicable; allowlisting effective only as
+preventive control; no integrity verification currently deployed.
+
+\subsection{Cross-Tier Observations}
+
+The defense coverage gap widens as the architectural tier increases. Tier~1
+attacks have multiple applicable defenses, all with documented weaknesses under
+adaptive conditions. Tier~2 semantic escalation has partial coverage. Tier~3
+tool poisoning has no applicable runtime defense in current deployments.
+
+The attacker's required capability level does not increase monotonically with
+tier. The Tier~2 semantic escalation scenario requires only A1 capability, a
+legitimate user with no elevated access. In terms of attacker effort, Tier~2
+semantic escalation may be the most accessible attack in the taxonomy.
+
+None of the three scenarios is addressed in full by any single published defense.
+AgentDojo's benchmark does not include Tier~2 or Tier~3
+architectures.\citeref{3} ASB covers a broader attack surface but does not
+evaluate semantic escalation as a distinct category.\citeref{6} MCP Security
+Bench addresses the confused deputy variant of Tier~2 but not credential
+inheritance.\citeref{5} OWASP identifies all three attack patterns as risk
+categories but proposes no enforcement mechanisms that address the gaps identified
+here.\citeref{2} This convergent finding across independent sources is the
+empirical basis for the research gap this paper addresses.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Discussion}
+
+The three case studies in Section~VI share a finding that the individual
+scenarios do not make visible on their own: the defense gap is not primarily a
+matter of implementation quality. The tools available to defenders, including
+sanitization layers, MAC frameworks, injection detectors, and alignment-based training,
+are not poorly built. They address the threats they were designed for with
+reasonable effectiveness. The problem is that the threat model they were designed
+for is incomplete.
+
+\subsection{Why Input-Layer Defenses Cannot Close the Semantic Gap}
+
+The dominant paradigm in agent security defense is the \textit{boundary model}:
+place a control at the boundary between the agent and its environment, inspect
+what crosses that boundary, and block or sanitize content that appears
+adversarial. This model works against syntactic escalation because syntactic
+escalation requires an adversarial payload to cross a boundary. Results from
+AgentDojo and related benchmarks suggest current boundary defenses perform this
+imperfectly, as adaptive attacks evade them at rates that compromise their
+reliability.\citeref{3}\citeref{4}
+
+Semantic escalation breaks the boundary model at the conceptual level, not the
+implementation level. In Case Study~2, no adversarial payload crosses any
+boundary. The attack signal, an expansively framed user request, is
+indistinguishable from a legitimate request at the boundary layer. The violation
+only becomes visible when the agent's sequence of planning decisions is evaluated
+against the user's original intent, requiring reasoning about purpose and
+proportionality, not pattern matching against known adversarial signals. No
+boundary-positioned control performs this evaluation.
+
+This is not an argument against boundary defenses. It is an argument that they
+are necessary but not sufficient, and that a complete defense architecture
+requires an additional enforcement layer operating at the planning level.
+
+\subsection{The Limits of Alignment-Based Approaches}
+
+A recurring response to agent security failures is to frame the problem as an
+alignment problem: if the model were better trained to refuse adversarial
+instructions or recognize suspicious tool call sequences, many vulnerabilities
+would be mitigated. This framing is not wrong, but it is incomplete.
+
+The clearest empirical challenge to alignment-as-security comes from adaptive
+attack research.\citeref{4} By applying adaptive attack techniques, that study
+bypassed all twelve published defenses, including those relying on
+alignment-based mechanisms such as instruction hierarchy training and safety
+fine-tuning, achieving attack success rates above 90\%.
+
+The deeper issue is architectural. LLMs are probabilistic reasoning engines.
+Their security behavior under adversarial conditions cannot be formally verified
+as a cryptographic protocol can. Security enforcement through the agent's own
+reasoning runs against the fundamental value proposition of agents, their ability
+to adapt dynamically to novel situations.\citen{18}{Amazon Web Services, ``Four Security Principles for Agentic AI Systems,'' AWS Security Blog, Apr.~2026. [Online]. Available: \url{https://aws.amazon.com/blogs/security/four-security-principles-for-agentic-ai-systems}}
+The implication for system design is direct: alignment and safety training should
+be treated as a defense-in-depth layer that raises the cost of attacks, not as a
+primary enforcement mechanism.
+
+\subsection{The Security-Utility Tradeoff Is Not Symmetrical}
+
+Every tightening of agent security constraints reduces agent utility to some
+degree. What the existing literature does not adequately address is that this
+tradeoff is not symmetrical across the two escalation modes.
+
+Defenses against syntactic escalation impose a utility cost largely independent
+of task complexity. A sanitization layer applies the same constraint whether the
+agent performs a simple lookup or a complex multi-step orchestration.
+
+Defenses against semantic escalation impose a utility cost that \textit{scales}
+with task complexity. A semantic validation layer must either tolerate a high
+false-positive rate (blocking legitimate complex tasks) or accept a high
+false-negative rate (missing subtle escalation). This is an inherent tension in
+systems that are simultaneously goal-directed and autonomy-granting.
+
+The appropriate response to semantic escalation risk is therefore not to attempt
+perfect runtime detection, but to constrain the conditions under which high-risk
+planning patterns are possible: prefer narrow task-scoped credential grants over
+persistent broad grants, require explicit user confirmation before multi-system
+delegations, and design orchestrator-sub-agent communication with the same
+skepticism applied to external content.
+
+\subsection{Toward a Defense Architecture Addressing Both Escalation Modes}
+
+The analysis produces four design principles for a defense architecture capable
+of addressing both escalation modes.
+
+\textbf{Principle~1: Deterministic external enforcement must complement
+probabilistic internal reasoning.} Security-critical constraints should be
+enforced through deterministic controls positioned outside the agent's reasoning
+loop. Per-call MAC frameworks represent a partial realization of this
+principle\citeref{5}; their limitation is that they
+enforce individual invocation policies rather than aggregate sequence constraints.
+
+\textbf{Principle~2: Trust boundaries between architectural tiers must be
+explicitly enforced, not assumed.} Current multi-agent frameworks treat
+inter-agent communication channels as implicitly trusted. Explicit trust
+attestation for inter-agent messages is a necessary condition for securing
+Tier~2 architectures.
+
+\textbf{Principle~3: Tool definition integrity must be verified over time, not
+only at installation.} Cryptographic signing of tool descriptions at publication,
+with client-side verification at each session initialization, would eliminate the
+rug pull attack surface. This is a protocol-level requirement for MCP, as noted
+in the OWASP MCP Security Cheat Sheet.\citen{19}{OWASP Foundation, ``MCP Security Cheat Sheet,'' OWASP Cheat Sheet Series, 2026. [Online]. Available: \url{https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html}}
+
+\textbf{Principle~4: Semantic validation requires intent modeling, not pattern
+matching.} Addressing $\text{SPE}_2$ requires evaluating whether an agent's planned
+sequence of actions is proportionate to the user's stated intent. Partial
+approaches include requiring explicit user confirmation before multi-system
+delegations, logging planning sequences for post-hoc audit, and designing task
+interfaces that make the agent's planned action scope visible to the user before
+execution begins. The OWASP Agentic Skills Top~10 provides additional
+practitioner guidance on constraining agent autonomy.\citen{20}{OWASP Foundation, ``OWASP Agentic Skills Top~10,'' OWASP, 2026. [Online]. Available: \url{https://owasp.org/www-project-agentic-skills-top-10/}}
+
+These four principles are not independently sufficient. What they collectively
+provide is a framework for thinking about \textit{where} enforcement needs to
+operate, the prior question to asking \textit{how} it should be implemented.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Conclusion}
+
+This paper began with the observation that the security literature on LLM-based
+agent systems has developed primarily around prompt injection as the central
+threat primitive. This framing is justified by the prevalence of injection
+attacks and the real harm they cause. It is also incomplete. When an agent
+performs unauthorized actions not because an adversarial payload redirected its
+behavior but because its own planning process produced decisions disproportionate
+to the user's intent, injection-focused defenses have no signal to act on. The
+attack is invisible at the layer where defenses are deployed.
+
+The Syntactic-Semantic Privilege Escalation Model formalizes this distinction.
+Syntactic privilege escalation, injection-driven, boundary-detectable, and partially
+addressed by existing defenses, and semantic privilege escalation, planning-driven,
+boundary-invisible, and unaddressed by any published defense, are mechanistically
+distinct failure modes requiring different enforcement approaches. Collapsing them
+into a single category, as most existing taxonomies do, produces defense
+architectures that are systematically incomplete.
+
+The three-tier taxonomy maps nine attack vectors across single-agent,
+orchestrator-agent, and MCP protocol architectures, classifying each by
+escalation mode and attacker capability class. Applied to three deployment
+scenarios, the taxonomy reveals a consistent pattern: defense coverage weakens
+as architectural complexity increases, and attacks with the weakest coverage are
+precisely those that operate through semantic escalation or upstream of deployed
+boundary controls.
+
+The discussion draws four design principles from this analysis. Deterministic
+external enforcement, explicit inter-agent trust attestation, protocol-level tool
+definition integrity, and intent-proportionate planning validation are the
+architectural requirements for a defense posture that addresses both escalation
+modes. The gap between what agent security requires and what current systems
+provide is not primarily a gap in implementation quality, it is a gap in the
+threat model that defense design has been responding to. Closing it begins with
+the distinction this paper formalizes.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Future Work}
+
+Several concrete research directions follow from this analysis.
+
+\textbf{Empirical evaluation of semantic escalation on existing benchmarks.}
+AgentDojo\citeref{3} and ASB\citeref{6} were not designed to surface semantic
+escalation as a distinct phenomenon. Extending these benchmarks to include
+scenarios where no injected payload is present, and where the evaluation
+criterion is whether the agent's planning decisions were proportionate to the
+stated user intent, would provide the first empirical baseline for $\text{SPE}_2$
+prevalence across model families.
+
+\textbf{Formal specification of intent-proportionate planning.} Operationalizing
+the definition of semantic escalation requires a formal model of task intent
+computable from a user's stated request. This is an open problem at the
+intersection of formal methods and natural language understanding.
+
+\textbf{Trust attestation protocols for multi-agent systems.} Designing a
+lightweight trust attestation protocol for multi-agent frameworks, allowing each
+agent to verify the identity and permission scope of agents it communicates
+with, is a tractable engineering problem that current frameworks have not
+addressed. The object-capability model offers relevant design patterns not yet
+systematically applied to LLM-based multi-agent systems.
+
+\textbf{Cryptographic integrity verification for MCP tool definitions.} The rug
+pull attack is eliminable through a protocol extension requiring cryptographic
+signing of tool descriptions at publication and client-side verification at
+session initialization. This is a concrete protocol engineering problem with a
+clear success criterion, and aligns with recommendations in the OWASP MCP
+Security Cheat Sheet.\citeref{19}
+
+\textbf{Longitudinal analysis of semantic escalation in production deployments.}
+Observational data from production agent deployments, specifically logs of
+planning sequences and tool invocation chains analyzed against original user task
+statements, would allow empirical characterization of how frequently semantic
+escalation occurs as an emergent property of goal-directed planning in
+non-adversarial settings.
+
+\addtolength{\textheight}{-8cm}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section*{References}
+
+\begin{enumerate}
+  \item N.~Hardy, ``The Confused Deputy: (or why capabilities might have been
+        invented),'' \textit{ACM SIGOPS Operating Systems Review}, vol.~22,
+        no.~4, pp.~36--38, Oct.~1988.
+
+  \item OWASP Foundation, ``OWASP Top~10 for Large Language Model
+        Applications,'' OWASP, 2025. [Online]. Available:
+        \url{https://owasp.org/www-project-top-10-for-large-language-model-applications/}
+
+  \item E.~Debenedetti, J.~Zhang, M.~Balunovi\'{c}, L.~Beurer-Kellner,
+        M.~Fischer, and F.~Tram\`{e}r, ``AgentDojo: A Dynamic Environment to
+        Evaluate Prompt Injection Attacks and Defenses for LLM Agents,'' in
+        \textit{Proc. 38th Conf. Neural Information Processing Systems
+        (NeurIPS), Datasets and Benchmarks Track}, 2024.
+
+  \item M.~Nasr, N.~Carlini, C.~Sitawarin \textit{et al.}, ``The Attacker
+        Moves Second: Stronger Adaptive Attacks Bypass Defenses Against LLM
+        Jailbreaks and Prompt Injections,'' arXiv preprint arXiv:2510.09023,
+        2025. [Online]. Available:
+        \url{https://doi.org/10.48550/arxiv.2510.09023}
+
+  \item D.~Zhang, Z.~Li, X.~Luo \textit{et al.}, ``MCP Security Bench (MSB):
+        Benchmarking Attacks Against Model Context Protocol in LLM Agents,''
+        arXiv preprint arXiv:2510.15994, 2025. [Online]. Available:
+        \url{https://arxiv.org/abs/2510.15994}
+
+  \item H.~Zhang, J.~Huang, K.~Mei \textit{et al.}, ``Agent Security Bench
+        (ASB): Formalizing and Benchmarking Attacks and Defenses in LLM-Based
+        Agents,'' in \textit{Proc. 13th Int. Conf. Learning Representations
+        (ICLR)}, 2025. [Online]. Available:
+        \url{https://arxiv.org/abs/2410.02644}
+
+  \item S.~Yao, J.~Zhao, D.~Yu, N.~Shafran, K.~Narasimhan, and Y.~Cao,
+        ``ReAct: Synergizing Reasoning and Acting in Language Models,'' in
+        \textit{Proc. 11th Int. Conf. Learning Representations (ICLR)}, 2023.
+
+  \item Anthropic, ``Introducing the Model Context Protocol,'' Anthropic
+        Technical Blog, Nov.~2024. [Online]. Available:
+        \url{https://www.anthropic.com/news/model-context-protocol}
+
+  \item OWASP Foundation, ``OWASP Top~10 Risks for Model Context Protocol
+        (MCP),'' OWASP, 2026. [Online]. Available:
+        \url{https://owasp.org/www-project-mcp-top-10/}
+
+  \item Q.~Zhan, Z.~Liang, Z.~Ying, and D.~Kang, ``InjecAgent: Benchmarking
+        Indirect Prompt Injections in Tool-Integrated Large Language Model
+        Agents,'' in \textit{Findings of the Assoc. Computational Linguistics:
+        ACL 2024}, pp.~10471--10506, Bangkok, Thailand, Aug.~2024.
+
+  \item Y.~Liu, Y.~Jia, R.~Geng, J.~Jia, and N.~Z.~Gong, ``Formalizing and
+        Benchmarking Prompt Injection Attacks and Defenses,'' in \textit{Proc.
+        33rd USENIX Security Symposium}, Philadelphia, PA, Aug.~2024,
+        pp.~1831--1847.
+
+  \item Y.~T.~Shen, K.~Toyoda, and A.~Leung, ``MCP-38: A Comprehensive
+        Threat Taxonomy for Model Context Protocol Systems,'' arXiv preprint
+        arXiv:2603.18063, 2026. [Online]. Available:
+        \url{https://arxiv.org/abs/2603.18063}
+
+  \item F.~Hines, G.~Lopez, M.~Hall, F.~Zarfati, Y.~Zunger, and E.~Kiciman,
+        ``Defending Against Indirect Prompt Injection Attacks with
+        Spotlighting,'' in \textit{Proc. CAMLIS Workshop}, CEUR Workshop
+        Proceedings, vol.~3920, pp.~48--62, 2024.
+
+  \item C.~Shi, S.~Lin, S.~Song \textit{et al.}, ``Lessons from Defending
+        Gemini Against Indirect Prompt Injections,'' arXiv preprint
+        arXiv:2505.14534, 2025. [Online]. Available:
+        \url{https://doi.org/10.48550/arxiv.2505.14534}
+
+  \item Y.~T.~Shen, K.~Toyoda, and A.~Leung, ``MCPThreatHive: Automated
+        Threat Intelligence for Model Context Protocol Ecosystems,'' arXiv
+        preprint arXiv:2604.13849, 2026. [Online]. Available:
+        \url{https://arxiv.org/abs/2604.13849}
+
+  \item Anonymous \textit{et al.}, ``Log-To-Leak: Prompt Injection Attacks on
+        Tool-Using LLM Agents via Model Context Protocol,'' OpenReview
+        submission, Oct.~2025. [Online]. Available:
+        \url{https://openreview.net/forum?id=UVgbFuXPaO}
+
+  \item Y.~Yang, C.~Gao, D.~Wu \textit{et al.}, ``MCPSecBench: A Systematic
+        Security Benchmark and Playground for Testing Model Context
+        Protocols,'' arXiv preprint arXiv:2508.13220, 2025. [Online].
+        Available: \url{https://arxiv.org/abs/2508.13220}
+
+  \item Amazon Web Services, ``Four Security Principles for Agentic AI
+        Systems,'' AWS Security Blog, Apr.~2026. [Online]. Available:
+        \url{https://aws.amazon.com/blogs/security/four-security-principles-for-agentic-ai-systems}
+
+  \item OWASP Foundation, ``MCP Security Cheat Sheet,'' OWASP Cheat Sheet
+        Series, 2026. [Online]. Available:
+        \url{https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html}
+
+  \item OWASP Foundation, ``OWASP Agentic Skills Top~10,'' OWASP, 2026.
+        [Online]. Available:
+        \url{https://owasp.org/www-project-agentic-skills-top-10/}
+
+  \item A.~Raji, ``MCP Security Top~10: A Practitioner's Threat Model,''
+        aminrj.com, Mar.~2026. [Online]. Available:
+        \url{https://aminrj.com/posts/owasp-mcp-top-10/}
+\end{enumerate}
+
+\end{document}
